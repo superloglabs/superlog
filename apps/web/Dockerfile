@@ -8,10 +8,14 @@ RUN corepack enable && corepack prepare pnpm@9.12.0 --activate
 
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY apps/web/package.json apps/web/
+# Workspace packages the app imports (topology, billing, ...), as in the
+# other images.
+COPY packages packages
 
 RUN pnpm install --frozen-lockfile --filter @superlog/web...
 
-COPY tsconfig.base.json ./
+COPY tsconfig.base.json CHANGELOG.md ROADMAP.md ./
+COPY blog blog
 COPY apps/web apps/web
 
 ARG VITE_API_URL
