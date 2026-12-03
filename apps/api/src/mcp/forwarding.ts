@@ -8,7 +8,7 @@ import { hasMcpWriteAccess } from "./scope-authorization.js";
 // their MCP clients keep this address and their tokens. Once the project is
 // cut over, its requests go to the application's MCP endpoint for the
 // workspace with the project's ID. Each forwarded request carries a
-// short-lived assertion signed with this product's Ed25519 key,
+// short-lived assertion signed with this product's ML-DSA-87 key,
 // LEGACY_MCP_FORWARD_SIGNING_KEY. It names the project, the token owner's
 // email, the token's access, the workspace origin, and a hash of the request
 // body, so it is good for that one request at that one address. The
@@ -31,8 +31,19 @@ export function mcpForwardAccess(scope: string | null, telemetryOnly: boolean): 
   return hasMcpWriteAccess(scopes) && !telemetryOnly ? "read-write" : "read";
 }
 
-// The signing key: a base64 PKCS#8 DER Ed25519 private key. Null when unset or
-// unusable.
+// The JWS algorithm for each accepted signing key type. Ed25519 is accepted
+// only so a deployment can move to ML-DSA-87 without a gap.
+const ASSERTION_ALGORITHMS: Partial<Record<string, "EdDSA" | "ML-DSA-87">> = {
+  ed25519: "EdDSA",
+  "ml-dsa-87": "ML-DSA-87",
+};
+
+function assertionAlgorithm(key: KeyObject): "EdDSA" | "ML-DSA-87" | undefined {
+  return key.asymmetricKeyType ? ASSERTION_ALGORITHMS[key.asymmetricKeyType] : undefined;
+}
+
+// The signing key: a base64 PKCS#8 DER ML-DSA-87 (or Ed25519) private key.
+// Null when unset or unusable.
 export function parseForwardSigningKey(value: string | undefined): KeyObject | null {
   const text = value?.trim();
   if (!text || !/^[A-Za-z0-9+/]+={0,2}$/.test(text)) return null;
@@ -42,7 +53,7 @@ export function parseForwardSigningKey(value: string | undefined): KeyObject | n
       key: Buffer.from(text, "base64"),
       type: "pkcs8",
     });
-    return key.asymmetricKeyType === "ed25519" ? key : null;
+    return assertionAlgorithm(key) ? key : null;
   } catch {
     return null;
   }
@@ -52,15 +63,18 @@ function base64url(value: string | Buffer): string {
   return Buffer.from(value).toString("base64url");
 }
 
-// A compact JWS (EdDSA) for one request: the workspace origin as audience,
-// the project, email and access, and the SHA-256 of the body.
+// A compact JWS (ML-DSA-87, or EdDSA for an Ed25519 key) for one request: the
+// workspace origin as audience, the project, email and access, and the
+// SHA-256 of the body.
 export function signForwardAssertion(
   forward: Omit<McpForward, "endpoint"> & { audience: string },
   body: Uint8Array,
   now = Date.now(),
 ): string {
   const iat = Math.floor(now / 1000);
-  const header = base64url(JSON.stringify({ alg: "EdDSA", typ: "JWT" }));
+  const alg = assertionAlgorithm(forward.signingKey);
+  if (!alg) throw new Error("unsupported MCP forward signing key");
+  const header = base64url(JSON.stringify({ alg, typ: "JWT" }));
   const claims = base64url(
     JSON.stringify({
       access: forward.access,

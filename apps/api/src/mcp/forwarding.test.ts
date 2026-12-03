@@ -1,6 +1,6 @@
 import "dotenv/config";
 import assert from "node:assert/strict";
-import { createHash, generateKeyPairSync, randomBytes, verify } from "node:crypto";
+import { type KeyObject, createHash, generateKeyPairSync, randomBytes, verify } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, afterEach, before, mock, test } from "node:test";
@@ -13,6 +13,7 @@ import {
   forwardMcpRequest,
   mcpForwardAccess,
   parseForwardSigningKey,
+  signForwardAssertion,
   workspaceMcpEndpoint,
 } from "./forwarding.js";
 import { mountMcpPublic } from "./index.js";
@@ -21,7 +22,7 @@ const orgIds: string[] = [];
 const userIds: string[] = [];
 const clientIds: string[] = [];
 
-const signer = generateKeyPairSync("ed25519");
+const signer = generateKeyPairSync("ml-dsa-87");
 const signingKeyText = signer.privateKey
   .export({ format: "der", type: "pkcs8" })
   .toString("base64");
@@ -34,18 +35,22 @@ const signingKey = parsedSigningKey;
 function verifiedClaims(
   assertion: string | null,
   body: string | Uint8Array,
+  { alg, publicKey }: { alg: string; publicKey: KeyObject } = {
+    alg: "ML-DSA-87",
+    publicKey: signer.publicKey,
+  },
 ): Record<string, unknown> {
   assert.ok(assertion);
   const [header, payload, signature] = assertion.split(".") as [string, string, string];
   assert.deepEqual(JSON.parse(Buffer.from(header, "base64url").toString()), {
-    alg: "EdDSA",
+    alg,
     typ: "JWT",
   });
   assert.ok(
     verify(
       null,
       Buffer.from(`${header}.${payload}`),
-      signer.publicKey,
+      publicKey,
       Buffer.from(signature, "base64url"),
     ),
   );
@@ -86,18 +91,44 @@ test("forwards read-only access unless the token has the full grant", () => {
   assert.equal(mcpForwardAccess(null, false), "read-write");
 });
 
-test("reads the signing key only as a base64 PKCS#8 Ed25519 key", () => {
-  assert.ok(parseForwardSigningKey(` ${signingKeyText} `));
-  const rsa = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
+test("reads the signing key only as a base64 PKCS#8 ML-DSA-87 or Ed25519 key", () => {
+  assert.equal(parseForwardSigningKey(` ${signingKeyText} `)?.asymmetricKeyType, "ml-dsa-87");
+  const ed25519 = generateKeyPairSync("ed25519").privateKey;
+  assert.equal(
+    parseForwardSigningKey(ed25519.export({ format: "der", type: "pkcs8" }).toString("base64"))
+      ?.asymmetricKeyType,
+    "ed25519",
+  );
+  const pkcs8 = (key: KeyObject) => key.export({ format: "der", type: "pkcs8" }).toString("base64");
   for (const value of [
     undefined,
     "",
     "not base64!",
     "forward-secret",
-    rsa.export({ format: "der", type: "pkcs8" }).toString("base64"),
+    pkcs8(generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey),
+    pkcs8(generateKeyPairSync("ml-dsa-44").privateKey),
+    pkcs8(generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey),
   ]) {
     assert.equal(parseForwardSigningKey(value), null, String(value).slice(0, 20));
   }
+});
+
+test("signs with ML-DSA-87, or with EdDSA while an Ed25519 key is configured", () => {
+  const forward = {
+    access: "read" as const,
+    audience: "https://us.example.com",
+    email: "member@example.com",
+    projectId: "00000000-0000-4000-8000-000000000001",
+  };
+  const body = new TextEncoder().encode('{"jsonrpc":"2.0","id":1,"method":"ping"}');
+  const claims = verifiedClaims(signForwardAssertion({ ...forward, signingKey }, body), body);
+  assert.equal(claims.aud, forward.audience);
+
+  const ed25519 = generateKeyPairSync("ed25519");
+  verifiedClaims(signForwardAssertion({ ...forward, signingKey: ed25519.privateKey }, body), body, {
+    alg: "EdDSA",
+    publicKey: ed25519.publicKey,
+  });
 });
 
 test("sends the assertion only to an HTTPS workspace origin or localhost", () => {

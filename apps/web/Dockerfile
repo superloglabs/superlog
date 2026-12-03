@@ -1,6 +1,6 @@
 # Build context: repo root. Build with `docker build -f apps/web/Dockerfile .`
 # VITE_* vars must be passed as build args (Vite inlines them at build time).
-FROM node:20-slim AS build
+FROM node:24-bookworm-slim AS build
 
 WORKDIR /app
 
@@ -8,10 +8,14 @@ RUN corepack enable && corepack prepare pnpm@9.12.0 --activate
 
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY apps/web/package.json apps/web/
+# Workspace packages the app imports (topology, billing, ...), as in the
+# other images.
+COPY packages packages
 
 RUN pnpm install --frozen-lockfile --filter @superlog/web...
 
-COPY tsconfig.base.json ./
+COPY tsconfig.base.json CHANGELOG.md ROADMAP.md ./
+COPY blog blog
 COPY apps/web apps/web
 
 ARG VITE_API_URL
@@ -36,7 +40,7 @@ ENV VITE_AUTH_GITHUB=$VITE_AUTH_GITHUB
 
 RUN pnpm --filter @superlog/web build
 
-FROM node:20-slim
+FROM node:24-bookworm-slim
 
 RUN npm install -g serve@14
 
