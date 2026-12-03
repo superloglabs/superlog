@@ -1,6 +1,6 @@
 # Build context: repo root. Build with `docker build -f apps/web/Dockerfile .`
 # VITE_* vars must be passed as build args (Vite inlines them at build time).
-FROM node:20-slim AS build
+FROM node:24-bookworm-slim AS build
 
 WORKDIR /app
 
@@ -36,7 +36,7 @@ ENV VITE_AUTH_GITHUB=$VITE_AUTH_GITHUB
 
 RUN pnpm --filter @superlog/web build
 
-FROM node:20-slim
+FROM node:24-bookworm-slim
 
 RUN npm install -g serve@14
 
