@@ -31,19 +31,8 @@ export function mcpForwardAccess(scope: string | null, telemetryOnly: boolean): 
   return hasMcpWriteAccess(scopes) && !telemetryOnly ? "read-write" : "read";
 }
 
-// The JWS algorithm for each accepted signing key type. Ed25519 is accepted
-// only so a deployment can move to ML-DSA-87 without a gap.
-const ASSERTION_ALGORITHMS: Partial<Record<string, "EdDSA" | "ML-DSA-87">> = {
-  ed25519: "EdDSA",
-  "ml-dsa-87": "ML-DSA-87",
-};
-
-function assertionAlgorithm(key: KeyObject): "EdDSA" | "ML-DSA-87" | undefined {
-  return key.asymmetricKeyType ? ASSERTION_ALGORITHMS[key.asymmetricKeyType] : undefined;
-}
-
-// The signing key: a base64 PKCS#8 DER ML-DSA-87 (or Ed25519) private key.
-// Null when unset or unusable.
+// The signing key: a base64 PKCS#8 DER ML-DSA-87 private key. Null when unset
+// or unusable.
 export function parseForwardSigningKey(value: string | undefined): KeyObject | null {
   const text = value?.trim();
   if (!text || !/^[A-Za-z0-9+/]+={0,2}$/.test(text)) return null;
@@ -53,7 +42,7 @@ export function parseForwardSigningKey(value: string | undefined): KeyObject | n
       key: Buffer.from(text, "base64"),
       type: "pkcs8",
     });
-    return assertionAlgorithm(key) ? key : null;
+    return key.asymmetricKeyType === "ml-dsa-87" ? key : null;
   } catch {
     return null;
   }
@@ -63,18 +52,15 @@ function base64url(value: string | Buffer): string {
   return Buffer.from(value).toString("base64url");
 }
 
-// A compact JWS (ML-DSA-87, or EdDSA for an Ed25519 key) for one request: the
-// workspace origin as audience, the project, email and access, and the
-// SHA-256 of the body.
+// A compact JWS (ML-DSA-87) for one request: the workspace origin as audience,
+// the project, email and access, and the SHA-256 of the body.
 export function signForwardAssertion(
   forward: Omit<McpForward, "endpoint"> & { audience: string },
   body: Uint8Array,
   now = Date.now(),
 ): string {
   const iat = Math.floor(now / 1000);
-  const alg = assertionAlgorithm(forward.signingKey);
-  if (!alg) throw new Error("unsupported MCP forward signing key");
-  const header = base64url(JSON.stringify({ alg, typ: "JWT" }));
+  const header = base64url(JSON.stringify({ alg: "ML-DSA-87", typ: "JWT" }));
   const claims = base64url(
     JSON.stringify({
       access: forward.access,
