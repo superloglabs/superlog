@@ -42,9 +42,13 @@ export function parseRangeInput(input: string, now: number): ParsedRangeInput | 
     const amount = Number.parseFloat(amountInput);
     const multiplier = UNIT_SECS[unit];
     if (!multiplier || !Number.isFinite(amount) || amount <= 0) return null;
+    // Round away float noise (1.1 * 3600 = 3960.0000000000005); a range that
+    // rounds to zero seconds would be empty, so reject it.
+    const seconds = Math.round(amount * multiplier);
+    if (seconds <= 0) return null;
     return {
       type: "relative",
-      seconds: amount * multiplier,
+      seconds,
       label: `Last ${cleaned}`,
     };
   }

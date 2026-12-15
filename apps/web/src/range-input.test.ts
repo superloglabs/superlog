@@ -23,6 +23,27 @@ test("parseRangeInput preserves relative duration input", () => {
   });
 });
 
+{
+  const cases: Array<[string, number]> = [
+    ["1.1h", 3960],
+    ["1.1d", 95040],
+    ["0.1m", 6],
+    ["1.5h", 5400],
+  ];
+  for (const [input, seconds] of cases) {
+    test(`parseRangeInput rounds ${input} to ${seconds} whole seconds`, () => {
+      const result = parseRangeInput(input, Date.now());
+      assert.equal(result?.type, "relative");
+      assert.equal(result?.type === "relative" ? result.seconds : undefined, seconds);
+    });
+  }
+}
+
+test("parseRangeInput rejects durations that round to zero seconds", () => {
+  assert.equal(parseRangeInput("0.1s", Date.now()), null);
+  assert.equal(parseRangeInput("0.4s", Date.now()), null);
+});
+
 test("clock ranges use the visible historical range date", () => {
   assert.deepEqual(
     parseRangeInputForVisibleRange(
