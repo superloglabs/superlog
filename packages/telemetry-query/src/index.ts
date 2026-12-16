@@ -2209,7 +2209,9 @@ function foldServiceAttrFilter(filter: SeriesFilter): SeriesFilter | null {
   if (attrs.length === 0) return filter;
   if (attrs.length !== 1 || filter.service) return null;
   const attr = attrs[0];
-  if (!attr || (attr.op && attr.op !== "eq")) return null;
+  // An empty attribute is a real filter, but an empty service field means
+  // "any service" to the query builders.
+  if (!attr || attr.value === "" || (attr.op && attr.op !== "eq")) return null;
   const parsed = parseAttributeKey(attr.key);
   if (parsed.scope !== "resource" || parsed.key !== "service.name") return null;
   return { ...filter, service: attr.value, resourceAttrs: [] };

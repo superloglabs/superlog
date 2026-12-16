@@ -19,6 +19,27 @@ function recordingClient(queries: string[]): ClickHouseClient {
   } as unknown as ClickHouseClient;
 }
 
+test("a service attribute filter with an empty value keeps its raw predicate", async () => {
+  const queries: string[] = [];
+  const ch = {
+    query: async ({ query }: { query: string }) => {
+      queries.push(query);
+      return { json: async () => (query.startsWith("EXISTS TABLE") ? [{ result: 1 }] : []) };
+    },
+  } as unknown as ClickHouseClient;
+  await countSeries(
+    ch,
+    "project-1",
+    "logs",
+    { resourceAttrs: [{ key: "service.name", value: "" }] },
+    undefined,
+    { n: 1, unit: "HOUR" },
+  );
+  assert.equal(queries.length, 1);
+  assert.match(queries[0] ?? "", /FROM otel_logs/);
+  assert.match(queries[0] ?? "", /ServiceName = \{attr_v_0:String\}/);
+});
+
 test("raw telemetry queries filter through the materialized project column", async () => {
   const queries: string[] = [];
   const ch = recordingClient(queries);
@@ -37,9 +58,7 @@ test("raw telemetry queries filter through the materialized project column", asy
     unit: "HOUR",
   });
 
-  const logAndTraceQueries = queries.filter((query) =>
-    /\bFROM otel_(logs|traces)\b/.test(query),
-  );
+  const logAndTraceQueries = queries.filter((query) => /\bFROM otel_(logs|traces)\b/.test(query));
   assert.ok(logAndTraceQueries.length > 0);
   for (const query of logAndTraceQueries) {
     assert.match(query, /SuperlogProjectId = \{projectId:String\}/);
@@ -49,14 +68,9 @@ test("raw telemetry queries filter through the materialized project column", asy
     );
   }
 
-  const metricQueries = queries.filter((query) =>
-    /\bFROM otel_metrics_/.test(query),
-  );
+  const metricQueries = queries.filter((query) => /\bFROM otel_metrics_/.test(query));
   assert.ok(metricQueries.length > 0);
   for (const query of metricQueries) {
-    assert.match(
-      query,
-      /ResourceAttributes\['superlog\.project_id'\] = \{projectId:String\}/,
-    );
+    assert.match(query, /ResourceAttributes\['superlog\.project_id'\] = \{projectId:String\}/);
   }
 });
