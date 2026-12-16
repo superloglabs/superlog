@@ -46,6 +46,7 @@ import {
   useMe,
   useSyncCloudConnection,
 } from "./api.ts";
+import { WidgetLoadError } from "./dashboards/widgets/shared.tsx";
 import { Dropdown } from "./design/Dropdown.tsx";
 import { CUSTOM_RANGE_LABEL, parseAbsoluteRange } from "./design/range-url.ts";
 import {
@@ -1953,25 +1954,33 @@ function ChartPanel({
           />
         </div>
       )}
-      <div className="opacity-50">
-        {countSeries.isLoading ? (
-          <div className="flex h-14 items-center justify-center font-sans text-[11px] text-subtle">
-            Loading…
-          </div>
-        ) : countSeries.data && countSeries.data.rows.length > 0 ? (
-          <TimeseriesChart
-            rows={countSeries.data.rows}
-            height={72}
-            range={range}
-            step={countSeries.data.step}
-            onRangeChange={onRangeChange}
-          />
-        ) : (
-          <div className="flex h-14 items-center justify-center font-sans text-[11px] text-subtle">
-            No data
-          </div>
-        )}
-      </div>
+      {countSeries.isError && !countSeries.data ? (
+        <WidgetLoadError
+          message="Unable to load the chart."
+          retrying={countSeries.isFetching}
+          onRetry={() => void countSeries.refetch()}
+        />
+      ) : (
+        <div className="opacity-50">
+          {countSeries.isLoading ? (
+            <div className="flex h-14 items-center justify-center font-sans text-[11px] text-subtle">
+              Loading…
+            </div>
+          ) : countSeries.data && countSeries.data.rows.length > 0 ? (
+            <TimeseriesChart
+              rows={countSeries.data.rows}
+              height={72}
+              range={range}
+              step={countSeries.data.step}
+              onRangeChange={onRangeChange}
+            />
+          ) : (
+            <div className="flex h-14 items-center justify-center font-sans text-[11px] text-subtle">
+              No data
+            </div>
+          )}
+        </div>
+      )}
     </Tile>
   );
 }
@@ -2006,6 +2015,15 @@ function MetricChartBody({
   );
   if (q.isLoading) {
     return <MetricDetailSkeleton />;
+  }
+  if (q.isError && !q.data) {
+    return (
+      <WidgetLoadError
+        message="Unable to load the metric chart."
+        retrying={q.isFetching}
+        onRetry={() => void q.refetch()}
+      />
+    );
   }
   if (q.data && q.data.rows.length > 0) {
     return (
@@ -2604,6 +2622,7 @@ function ListPanel({
   const q =
     source === "logs" ? logs : source === "traces" ? (isTraceAgg ? tracesAgg : traces) : metrics;
   const initialLoading = q.isLoading && !q.data;
+  const failed = q.isError && !q.data;
 
   return (
     <Tile padded={false}>
@@ -2642,6 +2661,12 @@ function ListPanel({
       <div className="overflow-auto">
         {initialLoading ? (
           <ExploreSignalListSkeleton source={source} />
+        ) : failed ? (
+          <WidgetLoadError
+            message="Unable to load results."
+            retrying={q.isFetching}
+            onRetry={() => void q.refetch()}
+          />
         ) : source === "logs" ? (
           <LogsTable rows={(logs.data ?? []) as never} onSelect={onSelectLog} />
         ) : source === "traces" ? (
@@ -2657,14 +2682,16 @@ function ListPanel({
           <MetricsTable rows={(metrics.data ?? []) as never} />
         )}
       </div>
-      <div className="flex items-center justify-between border-t border-border px-5 py-3">
-        <span className="font-sans text-[11px] text-subtle">
-          Showing {q.data?.length ?? 0} (Limit {limit})
-        </span>
-        <Btn variant="secondary" size="sm" onClick={onLoadMore} disabled={limit >= 500}>
-          Load more
-        </Btn>
-      </div>
+      {!failed && (
+        <div className="flex items-center justify-between border-t border-border px-5 py-3">
+          <span className="font-sans text-[11px] text-subtle">
+            Showing {q.data?.length ?? 0} (Limit {limit})
+          </span>
+          <Btn variant="secondary" size="sm" onClick={onLoadMore} disabled={limit >= 500}>
+            Load more
+          </Btn>
+        </div>
+      )}
     </Tile>
   );
 }

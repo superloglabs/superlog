@@ -4,7 +4,7 @@ import { defaultChartType, widgetFilterToExplore } from "../types.ts";
 import { useVariableValues } from "../variables-context.tsx";
 import { CountChart } from "./CountChart.tsx";
 import { DEFAULT_TOP_N } from "./series-topn.ts";
-import { WidgetEmpty, WidgetLoading } from "./shared.tsx";
+import { WidgetEmpty, WidgetLoadError, WidgetLoading } from "./shared.tsx";
 
 // Stable ref so CountChart's series memo doesn't recompute every render.
 const countValue = (r: SeriesRow) => r.count;
@@ -23,6 +23,9 @@ export function TimeseriesCountWidget({
   const q = useExploreSeries(projectId, source, filter, widget.config.groupBy || undefined);
 
   if (q.isLoading) return <WidgetLoading />;
+  if (q.isError && !q.data) {
+    return <WidgetLoadError retrying={q.isFetching} onRetry={() => void q.refetch()} />;
+  }
   if (!q.data || q.data.rows.length === 0) return <WidgetEmpty />;
   return (
     <div className="h-full min-h-[120px]">

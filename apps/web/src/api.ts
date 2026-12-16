@@ -3733,12 +3733,13 @@ export function useExploreLogs(
   const fetcher = useFetcher();
   return useQuery({
     queryKey: ["explore", "logs", projectId, filter, limit],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       fetcher<LogRow[]>(`/api/projects/${projectId}/explore/logs`, {
         method: "POST",
+        signal,
         body: JSON.stringify({ ...filter, limit }),
       }),
-    enabled: !!projectId,
+    enabled: !!projectId && limit > 0,
   });
 }
 
@@ -3750,12 +3751,13 @@ export function useExploreTraces(
   const fetcher = useFetcher();
   return useQuery({
     queryKey: ["explore", "traces", projectId, filter, limit],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       fetcher<TraceRow[]>(`/api/projects/${projectId}/explore/traces`, {
         method: "POST",
+        signal,
         body: JSON.stringify({ ...filter, limit }),
       }),
-    enabled: !!projectId,
+    enabled: !!projectId && limit > 0,
   });
 }
 
@@ -3767,9 +3769,10 @@ export function useExploreTracesAggregated(
   const fetcher = useFetcher();
   return useQuery({
     queryKey: ["explore", "traces-aggregated", projectId, filter, limit],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       fetcher<TraceAggregatedRow[]>(`/api/projects/${projectId}/explore/traces-aggregated`, {
         method: "POST",
+        signal,
         body: JSON.stringify({ ...filter, limit }),
       }),
     enabled: !!projectId && limit > 0,
@@ -3821,11 +3824,12 @@ export function useExploreMetricSeries(
       groupBy ?? "",
       aggregation ?? "",
     ],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       fetcher<{ step: string; rows: MetricSeriesRow[] }>(
         `/api/projects/${projectId}/explore/metric-series`,
         {
           method: "POST",
+          signal,
           body: JSON.stringify({
             metricName,
             groupBy: groupBy ?? "",
@@ -3847,9 +3851,10 @@ export function useExploreMetrics(
   const fetcher = useFetcher();
   return useQuery({
     queryKey: ["explore", "metrics", projectId, metricName, filter, limit],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       fetcher<MetricRow[]>(`/api/projects/${projectId}/explore/metrics`, {
         method: "POST",
+        signal,
         body: JSON.stringify({ ...filter, metricName, limit }),
       }),
     enabled: !!projectId && limit > 0,
@@ -3865,9 +3870,10 @@ export function useExploreSeries(
   const fetcher = useFetcher();
   return useQuery({
     queryKey: ["explore", "series", projectId, source, filter, groupBy ?? ""],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       fetcher<{ step: string; rows: SeriesRow[] }>(`/api/projects/${projectId}/explore/series`, {
         method: "POST",
+        signal,
         body: JSON.stringify({ source, groupBy: groupBy ?? "", filter }),
       }),
     enabled: !!projectId,
