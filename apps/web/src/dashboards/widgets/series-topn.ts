@@ -72,12 +72,12 @@ export type ChartSeries = {
   isOther: boolean;
 };
 
-// Pick a rollup label that doesn't clash with any real group name, so the
-// synthetic series stays distinguishable everywhere series are keyed by name.
-function uniqueOtherName(taken: Set<string>): string {
-  if (!taken.has(OTHER_LABEL)) return OTHER_LABEL;
-  let name = `${OTHER_LABEL} (rest)`;
-  for (let i = 2; taken.has(name); i++) name = `${OTHER_LABEL} (rest ${i})`;
+// Names key legend, visibility, and tooltip entries. Make display-only names
+// unique without changing the underlying group identities.
+function uniqueSeriesName(taken: Set<string>, label: string, suffix: string): string {
+  if (!taken.has(label)) return label;
+  let name = `${label} (${suffix})`;
+  for (let i = 2; taken.has(name); i++) name = `${label} (${suffix} ${i})`;
   return name;
 }
 
@@ -107,7 +107,7 @@ export function buildTopNSeries<T extends GroupedRow>(
   const totals = new Map<string, number>();
   for (const r of rows) {
     bucketSet.add(bucketToMs(r.bucket));
-    const g = r.group || NONE_LABEL;
+    const g = r.group;
     totals.set(g, (totals.get(g) ?? 0) + valFn(r));
   }
   if (grid) for (const t of gridBucketsMs(grid) ?? []) bucketSet.add(t);
@@ -135,7 +135,7 @@ export function buildTopNSeries<T extends GroupedRow>(
   const otherSeen = hasOther ? new Array<boolean>(buckets.length).fill(false) : null;
 
   for (const r of rows) {
-    const g = r.group || NONE_LABEL;
+    const g = r.group;
     const inTop = topGroups.has(g);
     const arr = inTop ? points.get(g) : otherArr;
     const seenArr = inTop ? seen.get(g) : otherSeen;
@@ -162,14 +162,15 @@ export function buildTopNSeries<T extends GroupedRow>(
     return { name, total, data, values, isOther };
   };
 
-  // Real series in rank order, "Other" always last.
+  // Real series in rank order, "Other" always last. Display the empty group
+  // independently of any actual attribute value called "(none)".
+  const missingName = uniqueSeriesName(new Set(ranked), NONE_LABEL, "missing");
   const series = ranked
     .filter((g) => topGroups.has(g))
-    .map((g) => toSeries(g, points.get(g) ?? [], seen.get(g) ?? [], false));
+    .map((g) => toSeries(g || missingName, points.get(g) ?? [], seen.get(g) ?? [], false));
   if (otherArr && otherSeen) {
-    // The rollup name must be unique among the real series — visibility,
-    // legend, and tooltip dedup are all keyed by name (see CountChart).
-    series.push(toSeries(uniqueOtherName(topGroups), otherArr, otherSeen, true));
+    const names = new Set(series.map((entry) => entry.name));
+    series.push(toSeries(uniqueSeriesName(names, OTHER_LABEL, "rest"), otherArr, otherSeen, true));
   }
   return series;
 }
