@@ -129,6 +129,34 @@ test("empty group label becomes (none)", () => {
   assert.equal(series[0]?.name, "(none)");
 });
 
+test("a literal (none) group stays separate from the empty group", () => {
+  const rows = rowsFor(
+    [
+      { group: "(none)", count: 8 },
+      { group: "", count: 3 },
+      { group: "(none) (missing)", count: 2 },
+    ],
+    ["2026-06-01 00:00:00"],
+  );
+  const series = buildTopNSeries(rows, count, 3);
+  assert.deepEqual(
+    series.map((s) => [s.name, s.total]),
+    [
+      ["(none)", 8],
+      ["(none) (missing 2)", 3],
+      ["(none) (missing)", 2],
+    ],
+  );
+  const limited = buildTopNSeries(rows, count, 1);
+  assert.deepEqual(
+    limited.map((s) => [s.name, s.total]),
+    [
+      ["(none)", 8],
+      [OTHER_LABEL, 5],
+    ],
+  );
+});
+
 test("limit < 1 means no rollup", () => {
   const rows = rowsFor(
     Array.from({ length: 15 }, (_, i) => ({ group: `g${i}`, count: 15 - i })),
