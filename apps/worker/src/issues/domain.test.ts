@@ -130,6 +130,13 @@ test("findRepeatedLogIncidentMatch leaves anything but a true repeat to the mode
   assert.equal(match(makeLogIssue(text, { lastSample: sample("staging") })), null);
   assert.equal(match(makeLogIssue(text, { kind: "span" })), null);
   assert.equal(match(makeLogIssue(text, { normalizedFrames: ["svc/a.ts"] })), null);
+  // A stack trace in a format the fingerprint parser cannot read leaves no frames.
+  const traced = { logAttrs: { "exception.stacktrace": "Traceback: a.py line 1" } } as never;
+  assert.equal(match(makeLogIssue(text, { lastSample: traced })), null);
+  assert.equal(
+    match(makeLogIssue(text), [makeLinkedLog("inc-1", text, { lastSample: traced })]),
+    null,
+  );
   assert.equal(match(makeLogIssue("")), null);
   assert.equal(match(makeLogIssue(text), [makeLinkedLog("inc-closed", text)]), null);
 });

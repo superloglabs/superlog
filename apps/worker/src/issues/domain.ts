@@ -189,14 +189,14 @@ const REPEATED_LOG_SCAN_LIMIT = 2_000;
 // A log line that differs from an earlier one only by values such as a duration
 // gets its own fingerprint, so one fault can produce thousands of issues. Join
 // the open incident that already has the same line instead of asking the model.
-// Only logs without stack frames qualify: their text is their whole identity.
+// Only logs without a stack trace qualify: their text is their whole identity.
 export function findRepeatedLogIncidentMatch(
   issue: schema.Issue,
   candidates: schema.Incident[],
   linked: LinkedIncidentIssue[],
 ): IncidentMatch | null {
   if (issue.kind !== "log" || (issue.normalizedFrames ?? []).length > 0) return null;
-  if (!issue.message?.trim()) return null;
+  if (!issue.message?.trim() || sampleStacktrace(issueSample(issue))) return null;
 
   const open = new Map(candidates.map((candidate) => [candidate.id, candidate]));
   const environment = environmentFromResourceAttrs(issueSample(issue)?.resourceAttrs);
@@ -208,6 +208,7 @@ export function findRepeatedLogIncidentMatch(
         row.service === issue.service &&
         row.exceptionType === issue.exceptionType &&
         (row.normalizedFrames ?? []).length === 0 &&
+        !sampleStacktrace(row.lastSample) &&
         environmentFromResourceAttrs(row.lastSample?.resourceAttrs) === environment,
     )
     .sort((a, b) => b.lastSeen.getTime() - a.lastSeen.getTime())
