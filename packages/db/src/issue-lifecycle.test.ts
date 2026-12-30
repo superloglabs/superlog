@@ -7,6 +7,7 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import type { DB } from "./client.js";
+import { allPlainCodenames } from "./codename.js";
 import * as schema from "./schema.js";
 
 // resolve-incident.js transitively imports ./client.js, which throws at import
@@ -1701,6 +1702,40 @@ test("openRecurrence chains a new incident, reopens the issue, and appends the l
     assert.ok(newKinds.includes("issue_reopened"));
     const oldKinds = await eventKinds(db, incident.id);
     assert.ok(oldKinds.includes("issue_recurred"));
+  } finally {
+    await client.close();
+  }
+});
+
+test("createOpen still opens an incident once a project has used every plain codename", async () => {
+  const { db, client } = await freshDb();
+  try {
+    const project = await seedProject(db);
+    const now = new Date();
+    const names = allPlainCodenames();
+    for (let start = 0; start < names.length; start += 1_000) {
+      await db.insert(schema.incidents).values(
+        names.slice(start, start + 1_000).map((codename) => ({
+          projectId: project.id,
+          title: "old",
+          codename,
+          status: "resolved" as const,
+          firstSeen: now,
+          lastSeen: now,
+        })),
+      );
+    }
+
+    const incident = await createIncidentLifecycle(db).createOpen({
+      projectId: project.id,
+      service: "api",
+      title: "new failure",
+      firstSeen: now,
+      lastSeen: now,
+    });
+
+    assert.equal(incident.status, "open");
+    assert.match(incident.codename, /^[a-z]+-[a-z]+-\d+$/);
   } finally {
     await client.close();
   }

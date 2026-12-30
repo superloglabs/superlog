@@ -25,13 +25,24 @@ const ANIMALS = [
   "loris", "moth", "narwhal", "owl", "puma", "ray", "skunk", "toucan",
 ];
 
+/** Every adjective-animal pair, without duplicates. */
+export function allPlainCodenames(): string[] {
+  return [
+    ...new Set(ADJECTIVES.flatMap((adjective) => ANIMALS.map((animal) => `${adjective}-${animal}`))),
+  ];
+}
+
 /**
  * Generate a codename like `squishy-narwhal`. Caller is responsible for
  * checking uniqueness within a project and retrying — this is purely a
  * random-pair function.
+ *
+ * There are fewer than 5,000 pairs, so a long-lived project can use them all.
+ * `numbered` adds a random number (`squishy-narwhal-48213`) for that case.
  */
-export function generateCodename(): string {
+export function generateCodename(opts: { numbered?: boolean } = {}): string {
   const adj = ADJECTIVES[Math.floor(Math.random() * ADJECTIVES.length)]!;
   const animal = ANIMALS[Math.floor(Math.random() * ANIMALS.length)]!;
-  return `${adj}-${animal}`;
+  const pair = `${adj}-${animal}`;
+  return opts.numbered ? `${pair}-${1_000 + Math.floor(Math.random() * 999_000)}` : pair;
 }

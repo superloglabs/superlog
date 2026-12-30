@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fingerprint, fingerprintLog, messageBucketFor, stripNullBytes } from "./index.js";
+import {
+  fingerprint,
+  fingerprintLog,
+  messageBucketFor,
+  repeatedLogText,
+  stripNullBytes,
+} from "./index.js";
 
 test("fingerprint groups equivalent Next.js stacks whose generated chunk hashes differ", () => {
   const stackFor = (chunkHash: string) =>
@@ -454,4 +460,23 @@ test("fingerprintLog strips NUL bytes from exception type", () => {
     stacktrace: null,
   });
   assert.equal(fp.exceptionType.includes(NUL), false);
+});
+
+test("repeatedLogText ignores durations, ids, and process numbers", () => {
+  const line = (pid: string, wait: string) =>
+    `#PID<${pid}> terminated: request was dropped from queue after ${wait}`;
+
+  assert.equal(
+    repeatedLogText(line("0.4583339.0", "863ms")),
+    repeatedLogText(line("0.99.0", "2449ms")),
+  );
+  assert.equal(repeatedLogText("took 1.5s"), repeatedLogText("took 12s"));
+});
+
+test("repeatedLogText keeps different errors apart", () => {
+  assert.notEqual(
+    repeatedLogText("connection dropped after 863ms"),
+    repeatedLogText("connection refused after 863ms"),
+  );
+  assert.notEqual(repeatedLogText("waited 5s"), repeatedLogText("waited 5ms"));
 });
