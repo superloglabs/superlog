@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import type { IssueSample, schema } from "@superlog/db";
+import { type IssueSample, environmentFromResourceAttrs, type schema } from "@superlog/db";
+import { repeatedLogText } from "@superlog/fingerprint";
 import type { GroupingCandidateIncident, GroupingNewIssue } from "../grouping.js";
 import { compactDiagnosticText } from "../grouping/domain.js";
 
@@ -177,6 +178,50 @@ export function findSameTraceIncidentMatch(
     incident: best.incident,
     source: "heuristic",
     reason: `Same request: shares trace id ${traceId} with this incident.`,
+  };
+}
+
+// How many linked issues a repeated log is compared with, newest first. A burst
+// repeats something recent, and an incident can hold tens of thousands of
+// issues, so comparing all of them would hold up the worker.
+const REPEATED_LOG_SCAN_LIMIT = 2_000;
+
+// A log line that differs from an earlier one only by values such as a duration
+// gets its own fingerprint, so one fault can produce thousands of issues. Join
+// the open incident that already has the same line instead of asking the model.
+// Only logs without a stack trace qualify: their text is their whole identity.
+export function findRepeatedLogIncidentMatch(
+  issue: schema.Issue,
+  candidates: schema.Incident[],
+  linked: LinkedIncidentIssue[],
+): IncidentMatch | null {
+  if (issue.kind !== "log" || (issue.normalizedFrames ?? []).length > 0) return null;
+  if (!issue.message?.trim() || sampleStacktrace(issueSample(issue))) return null;
+
+  const open = new Map(candidates.map((candidate) => [candidate.id, candidate]));
+  const environment = environmentFromResourceAttrs(issueSample(issue)?.resourceAttrs);
+  const recent = linked
+    .filter(
+      (row) =>
+        open.has(row.incidentId) &&
+        row.message &&
+        row.service === issue.service &&
+        row.exceptionType === issue.exceptionType &&
+        (row.normalizedFrames ?? []).length === 0 &&
+        !sampleStacktrace(row.lastSample) &&
+        environmentFromResourceAttrs(row.lastSample?.resourceAttrs) === environment,
+    )
+    .sort((a, b) => b.lastSeen.getTime() - a.lastSeen.getTime())
+    .slice(0, REPEATED_LOG_SCAN_LIMIT);
+
+  const text = repeatedLogText(issue.message);
+  const repeat = recent.find((row) => repeatedLogText(row.message ?? "") === text);
+  const incident = repeat && open.get(repeat.incidentId);
+  if (!incident) return null;
+  return {
+    incident,
+    source: "heuristic",
+    reason: "Same log line as an issue already in this incident.",
   };
 }
 

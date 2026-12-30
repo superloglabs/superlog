@@ -6,6 +6,7 @@ import {
   type LinkedIncidentIssue,
   buildGroupingCandidate,
   findHeuristicIncidentMatch,
+  findRepeatedLogIncidentMatch,
   findSameTraceIncidentMatch,
   groupingIssueInput,
   overlapCount,
@@ -65,6 +66,79 @@ test("findSameTraceIncidentMatch returns null when the issue has no trace id", (
   const linked: LinkedIncidentIssue[] = [makeLinkedIssue("inc-1", ["svc/a.ts"])];
 
   assert.equal(findSameTraceIncidentMatch(issue, candidates, linked), null);
+});
+
+function makeLogIssue(message: string, overrides: Record<string, unknown> = {}): schema.Issue {
+  return {
+    ...makeIssue([]),
+    kind: "log",
+    service: "api",
+    exceptionType: "ERROR",
+    message,
+    ...overrides,
+  } as unknown as schema.Issue;
+}
+
+function makeLinkedLog(
+  incidentId: string,
+  message: string,
+  overrides: Partial<LinkedIncidentIssue> = {},
+): LinkedIncidentIssue {
+  return {
+    ...makeLinkedIssue(incidentId, []),
+    service: "api",
+    exceptionType: "ERROR",
+    message,
+    ...overrides,
+  };
+}
+
+test("findRepeatedLogIncidentMatch joins the newest incident with the same log text", () => {
+  const match = findRepeatedLogIncidentMatch(
+    makeLogIssue("request dropped from queue after 863ms"),
+    [makeIncident("inc-1"), makeIncident("inc-2")],
+    [
+      makeLinkedLog("inc-1", "request dropped from queue after 1200ms", {
+        lastSeen: new Date("2026-07-17T09:00:00Z"),
+      }),
+      makeLinkedLog("inc-2", "request dropped from queue after 90ms", {
+        lastSeen: new Date("2026-07-17T10:00:00Z"),
+      }),
+    ],
+  );
+
+  assert.equal(match?.incident.id, "inc-2");
+  assert.equal(match?.source, "heuristic");
+});
+
+test("findRepeatedLogIncidentMatch leaves anything but a true repeat to the model", () => {
+  const candidates = [makeIncident("inc-1")];
+  const text = "request dropped from queue after 863ms";
+  const sample = (environment: string) =>
+    ({ resourceAttrs: { "deployment.environment": environment } }) as never;
+  const linked = [makeLinkedLog("inc-1", text, { lastSample: sample("production") })];
+  const match = (issue: schema.Issue, rows = linked) =>
+    findRepeatedLogIncidentMatch(issue, candidates, rows);
+
+  assert.equal(
+    match(makeLogIssue(text, { lastSample: sample("production") }))?.incident.id,
+    "inc-1",
+  );
+  assert.equal(match(makeLogIssue("request refused after 863ms")), null);
+  assert.equal(match(makeLogIssue(text, { service: "billing" })), null);
+  assert.equal(match(makeLogIssue(text, { exceptionType: "FATAL" })), null);
+  assert.equal(match(makeLogIssue(text, { lastSample: sample("staging") })), null);
+  assert.equal(match(makeLogIssue(text, { kind: "span" })), null);
+  assert.equal(match(makeLogIssue(text, { normalizedFrames: ["svc/a.ts"] })), null);
+  // A stack trace in a format the fingerprint parser cannot read leaves no frames.
+  const traced = { logAttrs: { "exception.stacktrace": "Traceback: a.py line 1" } } as never;
+  assert.equal(match(makeLogIssue(text, { lastSample: traced })), null);
+  assert.equal(
+    match(makeLogIssue(text), [makeLinkedLog("inc-1", text, { lastSample: traced })]),
+    null,
+  );
+  assert.equal(match(makeLogIssue("")), null);
+  assert.equal(match(makeLogIssue(text), [makeLinkedLog("inc-closed", text)]), null);
 });
 
 test("sampleResourceAttrs prioritizes grouping keys and bounds untrusted telemetry", () => {

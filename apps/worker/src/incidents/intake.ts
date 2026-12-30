@@ -5,6 +5,7 @@
 //   1. Heuristic match (cheap, deterministic, runs on every issue). For
 //      alert-episode issues this includes joining the open incident already
 //      driven by an episode of the same alert+group.
+//      Log issues also join the open incident that already has the same line.
 //   2. LLM grouping (errors and alert episodes alike).
 //   3. Open a fresh incident — chained to the latest closed same-alert
 //      incident when the issue is a new breach of an already-seen alert.
@@ -21,6 +22,7 @@ import {
   type LinkedIncidentIssue,
   buildGroupingCandidate,
   findHeuristicIncidentMatch,
+  findRepeatedLogIncidentMatch,
   findSameTraceIncidentMatch,
   groupingIssueInput,
   issueSample,
@@ -554,6 +556,10 @@ async function findLlmMatchingIncident(
   }
 
   const linked = await deps.repo.loadLinkedIncidentIssues(candidates);
+  const repeated = findRepeatedLogIncidentMatch(issue, candidates, linked);
+  if (repeated) {
+    return { match: repeated, standaloneSource: null, standaloneReason: null, failedReason: null };
+  }
   const groupingCandidates = candidates
     .map((incident) => buildGroupingCandidate(incident, linked))
     .filter((candidate): candidate is GroupingCandidateIncident => candidate !== null);

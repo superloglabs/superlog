@@ -1221,3 +1221,54 @@ test("intake: joins a same-trace incident that appears during the serialize lock
   assert.ok(calls.includes("linkIssueToIncident:iss-log->inc-racer"));
   assert.ok(!calls.some((c) => c.startsWith("createOpen")));
 });
+
+test("intake: a repeated log joins its open incident without calling the model", async () => {
+  const calls: string[] = [];
+  const open = makeIncident({ id: "inc-open" });
+  const repo = makeRepo({
+    calls,
+    incidentById: new Map([[open.id, open]]),
+    openCandidates: { withService: [open], withoutService: [open] },
+  });
+  repo.loadLinkedIncidentIssues = async () => [
+    {
+      incidentId: open.id,
+      issueId: "iss-earlier",
+      service: "api",
+      title: "pool timeout",
+      exceptionType: "ERROR",
+      message: "request dropped from queue after 1200ms",
+      topFrame: null,
+      normalizedFrames: [],
+      lastSample: null,
+      lastSeen: NOW,
+    },
+  ];
+
+  const result = await ensureIncidentForIssueWorkflow(
+    makeIssue({
+      kind: "log",
+      exceptionType: "ERROR",
+      message: "request dropped from queue after 863ms",
+      topFrame: null,
+      normalizedFrames: [],
+    }),
+    "new",
+    makeDeps({
+      repo,
+      lifecycle: makeLifecycle({ calls }),
+      calls,
+      analyzeGrouping: async () => {
+        throw new Error("the model must not be called for a repeated log");
+      },
+    }),
+  );
+
+  assert.equal(result.incident.id, "inc-open");
+  assert.equal(result.createdIncident, false);
+  assert.ok(calls.includes("linkIssueToIncident:iss-new->inc-open"));
+  assert.ok(
+    calls.some((call) => call.startsWith("updateIssueGrouping:iss-new:grouped:heuristic:")),
+  );
+  assert.ok(!calls.some((call) => call.includes(":pending:")));
+});

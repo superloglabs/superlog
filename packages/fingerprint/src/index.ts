@@ -152,6 +152,19 @@ export function normalizeMessage(body: string): string {
   return s;
 }
 
+// Durations written with their unit (`863ms`, `1.5s`). `normalizeMessage` only
+// replaces numbers that stand alone, so these keep otherwise equal lines apart.
+const DURATION = /\b\d+(?:\.\d+)?(ns|us|µs|ms|s|m|h)\b/gi;
+
+/**
+ * The text to compare when asking whether two log lines report the same thing.
+ * It is not part of the fingerprint: changing how fingerprints normalize text
+ * would open every affected issue again under a new hash.
+ */
+export function repeatedLogText(body: string): string {
+  return normalizeMessage(body.replace(DURATION, "<n>$1"));
+}
+
 // Psycopg errors often arrive inside SQLAlchemy tracebacks or application log
 // prefixes. Everything after the first driver-error line (DETAIL, rendered
 // SQL, bound parameters) is occurrence metadata, not error identity.

@@ -475,14 +475,17 @@ export type CreateOpenIncidentOpts = {
 
 // Single source of truth for opening an incident: the Postgres unique index on
 // (project_id, codename) protects against races, so retry a handful of random
-// codenames. Each attempt runs in a savepoint (nested transaction) so a
+// codenames. The later attempts add a number, so a project that has used most
+// or all of the plain names can still open incidents. Each attempt runs in a savepoint (nested transaction) so a
 // collision rolls back just that insert — not the caller's transaction.
+const PLAIN_CODENAME_ATTEMPTS = 3;
+
 async function allocateOpenIncidentInTx(
   tx: Tx,
   opts: CreateOpenIncidentOpts,
 ): Promise<schema.Incident> {
   for (let attempt = 0; attempt < 6; attempt++) {
-    const codename = generateCodename();
+    const codename = generateCodename({ numbered: attempt >= PLAIN_CODENAME_ATTEMPTS });
     try {
       const created = await tx.transaction((sp) =>
         sp
